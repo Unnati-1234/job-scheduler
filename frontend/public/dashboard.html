@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Job Scheduler Dashboard</title>
+<style>
+  body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
+  h1 { color: #222; }
+  .card { background: white; border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #eee; }
+  th { background: #fafafa; }
+  .status { padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; }
+  .QUEUED { background: #e0e0e0; }
+  .RUNNING { background: #fff3cd; }
+  .COMPLETED { background: #d4edda; color: #155724; }
+  .DEAD_LETTERED { background: #f8d7da; color: #721c24; }
+  input, button { padding: 8px; margin-right: 8px; }
+  button { cursor: pointer; background: #333; color: white; border: none; border-radius: 4px; }
+</style>
+</head>
+<body>
+
+<h1>Job Scheduler Dashboard</h1>
+
+<div class="card">
+  <h3>Login</h3>
+  <input id="email" placeholder="email" value="test@test.com">
+  <input id="password" type="password" placeholder="password" value="password123">
+  <button onclick="login()">Login</button>
+  <span id="loginStatus"></span>
+</div>
+
+<div class="card">
+  <h3>Queue metrics</h3>
+  <input id="queueId" placeholder="Queue ID" value="d7cea320-6d08-41a4-b784-fdb8391a84e2" style="width: 320px;">
+  <button onclick="loadMetrics()">Load Metrics</button>
+  <div id="metrics"></div>
+</div>
+
+<div class="card">
+  <h3>Jobs</h3>
+  <button onclick="loadJobs()">Refresh Jobs</button>
+  <table id="jobsTable">
+    <thead><tr><th>ID</th><th>Type</th><th>Status</th><th>Attempts</th><th>Created</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<script>
+const API = "http://localhost:4000";
+let token = "";
+
+async function login() {
+  const email = document.getElementById("email").value;
+  const password = document.getElementById("password").value;
+  const res = await fetch(`${API}/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  const data = await res.json();
+  if (data.token) {
+    token = data.token;
+    document.getElementById("loginStatus").textContent = "✅ Logged in";
+  } else {
+    document.getElementById("loginStatus").textContent = "❌ " + (data.error || "Login failed");
+  }
+}
+
+async function loadMetrics() {
+  const queueId = document.getElementById("queueId").value;
+  const res = await fetch(`${API}/queues/${queueId}/metrics`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await res.json();
+  document.getElementById("metrics").innerHTML = `
+    <p><b>Total jobs:</b> ${data.totalJobs ?? "-"}</p>
+    <p><b>Success rate:</b> ${data.successRate ?? "-"}</p>
+    <p><b>Failure rate:</b> ${data.failureRate ?? "-"}</p>
+    <p><b>Avg duration:</b> ${data.avgDurationMs ?? "-"} ms</p>
+  `;
+}
+
+async function loadJobs() {
+  const queueId = document.getElementById("queueId").value;
+  const res = await fetch(`${API}/jobs?queueId=${queueId}&pageSize=50`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const jobs = await res.json();
+  const tbody = document.querySelector("#jobsTable tbody");
+  tbody.innerHTML = "";
+  jobs.forEach(job => {
+    const row = document.createElement("tr");
+    row.innerHTML = `
+      <td>${job.id.slice(0, 8)}...</td>
+      <td>${job.type}</td>
+      <td><span class="status ${job.status}">${job.status}</span></td>
+      <td>${job.attemptCount}/${job.maxAttempts}</td>
+      <td>${new Date(job.createdAt).toLocaleTimeString()}</td>
+    `;
+    tbody.appendChild(row);
+  });
+}
+</script>
+</body>
+</html>
