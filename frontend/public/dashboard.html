@@ -2,49 +2,299 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>Job Scheduler Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Scheduler — Dashboard</title>
 <style>
-  body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
-  h1 { color: #222; }
-  .card { background: white; border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
-  table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #eee; }
-  th { background: #fafafa; }
-  .status { padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; }
-  .QUEUED { background: #e0e0e0; }
-  .RUNNING { background: #fff3cd; }
-  .COMPLETED { background: #d4edda; color: #155724; }
-  .DEAD_LETTERED { background: #f8d7da; color: #721c24; }
-  input, button { padding: 8px; margin-right: 8px; }
-  button { cursor: pointer; background: #333; color: white; border: none; border-radius: 4px; }
+  @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+
+  :root {
+    --bg: #f3f0fb;
+    --panel: #ffffff;
+    --panel-2: #f6f4fc;
+    --border: #e6e0f5;
+    --text: #201b34;
+    --text-dim: #635d7a;
+    --text-faint: #9891ac;
+    --green: #0f9d68;
+    --green-bg: linear-gradient(135deg, #d5f9e8, #baf3d8);
+    --amber: #b8720a;
+    --amber-bg: linear-gradient(135deg, #fef0d4, #fde3af);
+    --red: #d1315e;
+    --red-bg: linear-gradient(135deg, #fde2ea, #fbc9d9);
+    --purple: #7c3aed;
+    --pink: #ec4899;
+    --blue: #3b82f6;
+    --shadow: 0 2px 8px rgba(124,58,237,0.06), 0 8px 24px rgba(124,58,237,0.08);
+    --shadow-hover: 0 4px 14px rgba(124,58,237,0.1), 0 12px 32px rgba(124,58,237,0.12);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background:
+      radial-gradient(ellipse 700px 400px at 10% 0%, rgba(124,58,237,0.10), transparent),
+      radial-gradient(ellipse 600px 400px at 100% 0%, rgba(236,72,153,0.08), transparent),
+      var(--bg);
+    color: var(--text);
+    font-family: 'Space Grotesk', sans-serif;
+    padding: 44px 24px 100px;
+    min-height: 100vh;
+  }
+
+  .shell { max-width: 980px; margin: 0 auto; }
+
+  /* ---- Hero ---- */
+  .hero {
+    background: linear-gradient(120deg, #7c3aed 0%, #a855f7 45%, #ec4899 100%);
+    border-radius: 20px;
+    padding: 32px 34px;
+    margin-bottom: 22px;
+    box-shadow: 0 10px 34px rgba(124,58,237,0.28);
+    position: relative;
+    overflow: hidden;
+  }
+  .hero::after {
+    content: '';
+    position: absolute;
+    top: -40%; right: -10%;
+    width: 320px; height: 320px;
+    background: radial-gradient(circle, rgba(255,255,255,0.18), transparent 70%);
+    border-radius: 50%;
+  }
+  .hero-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    position: relative;
+    z-index: 1;
+  }
+  .hero-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: rgba(255,255,255,0.9);
+    background: rgba(255,255,255,0.15);
+    padding: 5px 12px;
+    border-radius: 20px;
+    margin-bottom: 14px;
+  }
+  .live-dot { width: 6px; height: 6px; border-radius: 50%; background: #4ade80; animation: pulse 2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+  .hero h1 {
+    font-size: 30px;
+    font-weight: 800;
+    margin: 0;
+    color: #fff;
+    letter-spacing: -0.02em;
+  }
+  .hero p { color: rgba(255,255,255,0.85); font-size: 13.5px; margin: 8px 0 0; max-width: 460px; }
+  .hero-meta {
+    text-align: right;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5px;
+    color: rgba(255,255,255,0.85);
+    line-height: 1.8;
+  }
+  .hero-meta b { color: #fff; }
+
+  /* ---- Panels ---- */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 24px 26px;
+    margin-bottom: 18px;
+    box-shadow: var(--shadow);
+    animation: riseIn .45s ease both;
+  }
+  .panel:nth-of-type(2) { animation-delay: .05s; }
+  .panel:nth-of-type(3) { animation-delay: .1s; }
+  @keyframes riseIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+  .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  .panel-head .titlewrap { display: flex; align-items: center; gap: 10px; }
+  .icon-badge {
+    width: 30px; height: 30px;
+    border-radius: 9px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px;
+    flex-shrink: 0;
+  }
+  .icon-badge.b1 { background: linear-gradient(135deg, #ede9fe, #ddd6fe); }
+  .icon-badge.b2 { background: linear-gradient(135deg, #fce7f3, #fbcfe8); }
+  .icon-badge.b3 { background: linear-gradient(135deg, #dbeafe, #bfdbfe); }
+  .panel-head h2 { font-size: 15px; font-weight: 700; color: var(--text); margin: 0; letter-spacing: -0.01em; }
+
+  input[type=text], input[type=password], input[type=email] {
+    background: var(--panel-2);
+    border: 1.5px solid var(--border);
+    color: var(--text);
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    outline: none;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  input:focus { border-color: var(--purple); box-shadow: 0 0 0 4px rgba(124,58,237,0.1); background: #fff; }
+
+  button {
+    background: var(--panel-2);
+    border: 1.5px solid var(--border);
+    color: var(--text);
+    padding: 10px 18px;
+    border-radius: 10px;
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all .15s ease;
+  }
+  button:hover { background: #ece7fb; border-color: #d8cff5; transform: translateY(-1px); }
+  button.primary {
+    background: linear-gradient(135deg, #7c3aed, #a855f7);
+    border-color: transparent;
+    color: #fff;
+    box-shadow: 0 4px 14px rgba(124,58,237,0.3);
+  }
+  button.primary:hover { box-shadow: 0 6px 20px rgba(124,58,237,0.4); transform: translateY(-1px); }
+
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .status-tag { display: inline-flex; align-items: center; gap: 5px; font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 600; }
+  .status-tag.ok { color: var(--green); }
+  .status-tag.bad { color: var(--red); }
+
+  /* ---- Metrics ---- */
+  .metrics-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .metric {
+    border-radius: 14px;
+    padding: 16px 18px;
+    transition: transform .2s, box-shadow .2s;
+  }
+  .metric:hover { transform: translateY(-3px); box-shadow: var(--shadow-hover); }
+  .metric.neutral { background: var(--panel-2); border: 1px solid var(--border); }
+  .metric.green { background: var(--green-bg); }
+  .metric.red { background: var(--red-bg); }
+  .metric.blue { background: linear-gradient(135deg, #dbeafe, #bfdbfe); }
+  .metric .label { font-size: 10.5px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 8px; font-weight: 700; opacity: .75; }
+  .metric .value { font-family: 'JetBrains Mono', monospace; font-size: 25px; font-weight: 700; letter-spacing: -0.01em; }
+  .metric.neutral .value { color: var(--text); }
+  .metric.green .value { color: var(--green); }
+  .metric.red .value { color: var(--red); }
+  .metric.blue .value { color: #1d4ed8; }
+
+  /* ---- Table ---- */
+  table { width: 100%; border-collapse: collapse; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; }
+  thead th {
+    text-align: left;
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-faint);
+    font-weight: 700;
+    padding: 10px 12px;
+    border-bottom: 2px solid var(--border);
+  }
+  tbody td { padding: 12px; border-bottom: 1px solid var(--border); color: var(--text-dim); }
+  tbody tr { transition: background .15s; }
+  tbody tr:hover { background: var(--panel-2); }
+  tbody tr:last-child td { border-bottom: none; }
+  .id-cell { color: var(--text-faint); }
+
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 20px; font-size: 11px; font-weight: 700; font-family: 'JetBrains Mono', monospace; }
+  .pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; }
+  .pill.QUEUED { background: var(--panel-2); color: var(--text-dim); border: 1px solid var(--border); }
+  .pill.QUEUED::before { background: var(--text-faint); }
+  .pill.CLAIMED, .pill.RUNNING { background: var(--amber-bg); color: var(--amber); }
+  .pill.CLAIMED::before, .pill.RUNNING::before { background: var(--amber); }
+  .pill.COMPLETED { background: var(--green-bg); color: var(--green); }
+  .pill.COMPLETED::before { background: var(--green); }
+  .pill.DEAD_LETTERED { background: var(--red-bg); color: var(--red); }
+  .pill.DEAD_LETTERED::before { background: var(--red); }
+
+  .empty-state { text-align: center; padding: 44px 0; color: var(--text-faint); font-family: 'JetBrains Mono', monospace; font-size: 13px; }
+  .empty-state .glyph { font-size: 26px; display: block; margin-bottom: 10px; }
+
+  .login-status { font-family: 'JetBrains Mono', monospace; font-size: 12px; }
+
+  .footer-note { text-align: center; color: var(--text-faint); font-size: 11.5px; font-family: 'JetBrains Mono', monospace; margin-top: 30px; }
+  .footer-note .accent { color: var(--purple); font-weight: 700; }
+
+  @media (max-width: 640px) {
+    .metrics-grid { grid-template-columns: repeat(2, 1fr); }
+    .hero-top { flex-direction: column; gap: 16px; }
+    .hero-meta { text-align: left; }
+  }
 </style>
 </head>
 <body>
 
-<h1>Job Scheduler Dashboard</h1>
+<div class="shell">
 
-<div class="card">
-  <h3>Login</h3>
-  <input id="email" placeholder="email" value="test@test.com">
-  <input id="password" type="password" placeholder="password" value="password123">
-  <button onclick="login()">Login</button>
-  <span id="loginStatus"></span>
-</div>
+  <div class="hero">
+    <div class="hero-top">
+      <div>
+        <div class="hero-eyebrow"><span class="live-dot"></span>system online</div>
+        <h1>⚙️ Job Scheduler</h1>
+        <p>Distributed background job execution with atomic claiming, retries, and dead-letter handling.</p>
+      </div>
+      <div class="hero-meta">
+        <div>api &nbsp;<b>localhost:4000</b></div>
+        <div>claim strategy &nbsp;<b>SKIP LOCKED</b></div>
+      </div>
+    </div>
+  </div>
 
-<div class="card">
-  <h3>Queue metrics</h3>
-  <input id="queueId" placeholder="Queue ID" value="d7cea320-6d08-41a4-b784-fdb8391a84e2" style="width: 320px;">
-  <button onclick="loadMetrics()">Load Metrics</button>
-  <div id="metrics"></div>
-</div>
+  <div class="panel">
+    <div class="panel-head">
+      <div class="titlewrap"><span class="icon-badge b1">🔑</span><h2>Session</h2></div>
+    </div>
+    <div class="row">
+      <input type="email" id="email" value="test@test.com" style="width:210px">
+      <input type="password" id="password" value="password123" style="width:170px">
+      <button class="primary" onclick="login()">Sign in</button>
+      <span id="loginStatus" class="login-status"></span>
+    </div>
+  </div>
 
-<div class="card">
-  <h3>Jobs</h3>
-  <button onclick="loadJobs()">Refresh Jobs</button>
-  <table id="jobsTable">
-    <thead><tr><th>ID</th><th>Type</th><th>Status</th><th>Attempts</th><th>Created</th></tr></thead>
-    <tbody></tbody>
-  </table>
+  <div class="panel">
+    <div class="panel-head">
+      <div class="titlewrap"><span class="icon-badge b2">📊</span><h2>Queue metrics</h2></div>
+    </div>
+    <div class="row" style="margin-bottom:18px">
+      <input type="text" id="queueId" value="d7cea320-6d08-41a4-b784-fdb8391a84e2" style="width:360px; flex:1">
+      <button onclick="loadMetrics()">Load metrics</button>
+    </div>
+    <div class="metrics-grid">
+      <div class="metric neutral"><div class="label">Total jobs</div><div class="value" id="mTotal">—</div></div>
+      <div class="metric green"><div class="label">Success rate</div><div class="value" id="mSuccess">—</div></div>
+      <div class="metric red"><div class="label">Failure rate</div><div class="value" id="mFail">—</div></div>
+      <div class="metric blue"><div class="label">Avg duration</div><div class="value" id="mDur">—</div></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <div class="titlewrap"><span class="icon-badge b3">📋</span><h2>Job queue</h2></div>
+      <button onclick="loadJobs()">Refresh</button>
+    </div>
+    <table>
+      <thead><tr><th>ID</th><th>Type</th><th>Status</th><th>Attempts</th><th>Created</th></tr></thead>
+      <tbody id="jobsBody">
+        <tr><td colspan="5" class="empty-state"><span class="glyph">✨</span>No data loaded — sign in, then hit refresh</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="footer-note">Atomic claiming via <span class="accent">FOR UPDATE SKIP LOCKED</span> — zero double-execution across concurrent workers</div>
+
 </div>
 
 <script>
@@ -54,53 +304,68 @@ let token = "";
 async function login() {
   const email = document.getElementById("email").value;
   const password = document.getElementById("password").value;
-  const res = await fetch(`${API}/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
-  const data = await res.json();
-  if (data.token) {
-    token = data.token;
-    document.getElementById("loginStatus").textContent = "✅ Logged in";
-  } else {
-    document.getElementById("loginStatus").textContent = "❌ " + (data.error || "Login failed");
+  const statusEl = document.getElementById("loginStatus");
+  try {
+    const res = await fetch(`${API}/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await res.json();
+    if (data.token) {
+      token = data.token;
+      statusEl.innerHTML = '<span class="status-tag ok">● authenticated</span>';
+    } else {
+      statusEl.innerHTML = `<span class="status-tag bad">● ${data.error || "login failed"}</span>`;
+    }
+  } catch (e) {
+    statusEl.innerHTML = '<span class="status-tag bad">● cannot reach localhost:4000 — is the server running?</span>';
   }
 }
 
 async function loadMetrics() {
   const queueId = document.getElementById("queueId").value;
-  const res = await fetch(`${API}/queues/${queueId}/metrics`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  const data = await res.json();
-  document.getElementById("metrics").innerHTML = `
-    <p><b>Total jobs:</b> ${data.totalJobs ?? "-"}</p>
-    <p><b>Success rate:</b> ${data.successRate ?? "-"}</p>
-    <p><b>Failure rate:</b> ${data.failureRate ?? "-"}</p>
-    <p><b>Avg duration:</b> ${data.avgDurationMs ?? "-"} ms</p>
-  `;
+  try {
+    const res = await fetch(`${API}/queues/${queueId}/metrics`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    document.getElementById("mTotal").textContent = data.totalJobs ?? "—";
+    document.getElementById("mSuccess").textContent = data.successRate ?? "—";
+    document.getElementById("mFail").textContent = data.failureRate ?? "—";
+    document.getElementById("mDur").textContent = data.avgDurationMs != null ? data.avgDurationMs + "ms" : "—";
+  } catch (e) {
+    console.error(e);
+  }
 }
 
 async function loadJobs() {
   const queueId = document.getElementById("queueId").value;
-  const res = await fetch(`${API}/jobs?queueId=${queueId}&pageSize=50`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  const jobs = await res.json();
-  const tbody = document.querySelector("#jobsTable tbody");
-  tbody.innerHTML = "";
-  jobs.forEach(job => {
-    const row = document.createElement("tr");
-    row.innerHTML = `
-      <td>${job.id.slice(0, 8)}...</td>
-      <td>${job.type}</td>
-      <td><span class="status ${job.status}">${job.status}</span></td>
-      <td>${job.attemptCount}/${job.maxAttempts}</td>
-      <td>${new Date(job.createdAt).toLocaleTimeString()}</td>
-    `;
-    tbody.appendChild(row);
-  });
+  const tbody = document.getElementById("jobsBody");
+  try {
+    const res = await fetch(`${API}/jobs?queueId=${queueId}&pageSize=50`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const jobs = await res.json();
+    if (!Array.isArray(jobs) || jobs.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" class="empty-state"><span class="glyph">✨</span>No jobs in this queue yet</td></tr>';
+      return;
+    }
+    tbody.innerHTML = "";
+    jobs.forEach(job => {
+      const row = document.createElement("tr");
+      row.innerHTML = `
+        <td class="id-cell">${job.id.slice(0, 8)}</td>
+        <td>${job.type}</td>
+        <td><span class="pill ${job.status}">${job.status}</span></td>
+        <td>${job.attemptCount}/${job.maxAttempts}</td>
+        <td>${new Date(job.createdAt).toLocaleTimeString()}</td>
+      `;
+      tbody.appendChild(row);
+    });
+  } catch (e) {
+    tbody.innerHTML = '<tr><td colspan="5" class="empty-state"><span class="glyph">✨</span>Could not load jobs — check the server is running</td></tr>';
+  }
 }
 </script>
 </body>
