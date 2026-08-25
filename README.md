@@ -152,11 +152,11 @@ npm test
 ## 📸 Screenshots
 
 > _Add screenshots here — e.g._
-> `![Home Page](Home Page.png)`
-> `![Home Page](Home Page(2).png)`
-> `![Sign in](Sign in Page.png)`
-> `![Job Queue](Job Queue.png)`
-> `![Job Queue](Job Queue Page.png)` 
+ `![Home Page](Home Page.png)`
+ `![Home Page](Home Page(2).png)`
+ `![Sign in](Sign in Page.png)`
+`![Job Queue](Job Queue.png)`
+`![Job Queue](Job Queue Page.png)` 
 
 ---
 
