@@ -154,9 +154,6 @@ npm test
 ### Home Page
 ![Home Page](screenshots/Home%20Page.png)
 
-### Home Page 2
-![Home Page 2](screenshots/Home%20Page%282%29.png)
-
 ### Sign In
 ![Sign In](screenshots/Sign%20in%20Page.png)
 
