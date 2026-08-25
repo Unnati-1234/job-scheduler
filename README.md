@@ -153,8 +153,10 @@ npm test
 
 > _Add screenshots here — e.g._
 > `![Home Page](Home Page.png)`
-> `![Worker logs showing retry + completion](./docs/screenshots/worker-logs.png)`
-> `![Metrics endpoint response](./docs/screenshots/metrics.png)`
+> `![Home Page](Home Page(2).png)`
+> `![Sign in](Sign in Page.png)`
+> `![Job Queue](Job Queue.png)`
+> `![Job Queue](Job Queue Page.png)` 
 
 ---
 
