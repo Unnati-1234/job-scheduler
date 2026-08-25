@@ -152,7 +152,8 @@ npm test
 ## 📸 Screenshots
 
 ### Home Page
-![Home Page](screenshots/Home-Page.png)
+![Home Page](screenshots/Home%20Page.png)
+
 
 ### Home Page 2
 ![Home Page 2](screenshots/Home-Page-2.png)
