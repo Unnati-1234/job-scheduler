@@ -154,19 +154,17 @@ npm test
 ### Home Page
 ![Home Page](screenshots/Home%20Page.png)
 
-
 ### Home Page 2
-![Home Page 2](screenshots/Home-Page-2.png)
+![Home Page 2](screenshots/Home%20Page%282%29.png)
 
 ### Sign In
-![Sign In](screenshots/Sign-in-Page.png)
+![Sign In](screenshots/Sign%20in%20Page.png)
 
 ### Job Queue
-![Job Queue](screenshots/Job-Queue.png)
+![Job Queue](screenshots/Job%20Queue.png)
 
 ### Job Queue Page
-![Job Queue Page](screenshots/Job-Queue-Page.png) 
-
+![Job Queue Page](screenshots/Job%20Queue%20Page.png)
 ---
 
 ## 📄 Documentation
