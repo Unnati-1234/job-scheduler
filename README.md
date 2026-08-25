@@ -152,7 +152,7 @@ npm test
 ## 📸 Screenshots
 
 > _Add screenshots here — e.g._
-> `![Dashboard](./docs/screenshots/dashboard.png)`
+> `![Home Page](Home Page.png)`
 > `![Worker logs showing retry + completion](./docs/screenshots/worker-logs.png)`
 > `![Metrics endpoint response](./docs/screenshots/metrics.png)`
 
