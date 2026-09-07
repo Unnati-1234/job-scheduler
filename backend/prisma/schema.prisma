@@ -88,8 +88,8 @@ model Organization {
 }
 
 model OrgMember {
-  id     String @id @default(uuid())
-  role   Role   @default(MEMBER)
+  id   String @id @default(uuid())
+  role Role   @default(MEMBER)
 
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -184,9 +184,28 @@ model Job {
   logs       JobLog[]
   deadLetter DeadLetterJob?
 
+  dependencies JobDependency[] @relation("JobDependencies")
+  dependents   JobDependency[] @relation("JobDependents")
+
+  @@unique([queueId, idempotencyKey])
   @@index([queueId, status, scheduledAt, priority])
   @@index([idempotencyKey])
   @@index([workerId])
+}
+
+model JobDependency {
+  id             String   @id @default(uuid())
+  jobId          String
+  dependsOnJobId String
+  createdAt      DateTime @default(now())
+
+  job Job @relation("JobDependencies", fields: [jobId], references: [id], onDelete: Cascade)
+
+  dependsOnJob Job @relation("JobDependents", fields: [dependsOnJobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, dependsOnJobId])
+  @@index([jobId])
+  @@index([dependsOnJobId])
 }
 
 model JobExecution {

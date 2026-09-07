@@ -1,21 +1,22 @@
 import express from "express";
 import cors from "cors";
-import dotenv from "dotenv";
+
 import authRoutes from "./routes/auth.routes";
 import orgRoutes from "./routes/org.routes";
 import projectRoutes from "./routes/project.routes";
 import queueRoutes from "./routes/queue.routes";
 import jobRoutes from "./routes/job.routes";
 import scheduledJobRoutes from "./routes/scheduledJob.routes";
-
-dotenv.config({ quiet: true });
+import retryPolicyRoutes from "./routes/retryPolicy.routes";
+import jobDependencyRoutes from "./routes/jobDependency.routes";
 
 const app = express();
-app.use(cors());
+
+app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
 
-app.get("/health", (req, res) => {
-  res.json({ status: "ok" });
+app.get("/", (_req, res) => {
+  res.json({ message: "Job Scheduler API is running" });
 });
 
 app.use("/auth", authRoutes);
@@ -24,8 +25,11 @@ app.use("/projects", projectRoutes);
 app.use("/queues", queueRoutes);
 app.use("/jobs", jobRoutes);
 app.use("/scheduled-jobs", scheduledJobRoutes);
-const PORT = process.env.PORT || 4000;
+app.use("/retry-policies", retryPolicyRoutes);
+app.use("/job-dependencies", jobDependencyRoutes);
 
-app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
+app.use((_req, res) => {
+  res.status(404).json({ error: "Route not found" });
 });
+
+export default app;

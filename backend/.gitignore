@@ -1,5 +1,20 @@
-node_modules
-# Keep environment variables out of version control
+# Dependencies
+node_modules/
+
+# Environment variables
 .env
 
+# Uploaded files
+uploads/
+
+# TypeScript build output
+dist/
+
+# TypeScript generated files accidentally created inside src
+src/**/*.js
+src/**/*.js.map
+src/**/*.d.ts
+src/**/*.d.ts.map
+
+# Generated Prisma files
 /src/generated/prisma

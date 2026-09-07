@@ -1,205 +1,437 @@
-import prisma from "./db/prisma";
 import { randomUUID } from "crypto";
-import { CronExpressionParser } from "cron-parser";
+
+import prisma from "./db/prisma";
+import { recoverStaleJobs } from "./services/workerRecovery.service";
 
 const WORKER_ID = randomUUID();
-const HOSTNAME = "worker-1";
+const HOSTNAME = `worker-${process.pid}`;
 const POLL_INTERVAL_MS = 2000;
+const CLAIM_LIMIT = 3;
 
 let isShuttingDown = false;
 
 async function registerWorker() {
   await prisma.worker.create({
-    data: { id: WORKER_ID, hostname: HOSTNAME, status: "IDLE" },
+    data: {
+      id: WORKER_ID,
+      hostname: HOSTNAME,
+      status: "IDLE",
+    },
   });
+
   console.log(`Worker registered: ${WORKER_ID}`);
 }
 
-// The core atomic claim query — prevents two workers from grabbing the same job
 async function claimJobs(limit: number) {
   const jobs = await prisma.$queryRawUnsafe<any[]>(
     `
-    UPDATE "Job"
-    SET status = 'CLAIMED', "workerId" = $1, "claimedAt" = now()
-    WHERE id IN (
-      SELECT j.id FROM "Job" j
-      JOIN "Queue" q ON q.id = j."queueId"
+    WITH eligible_jobs AS (
+      SELECT j.id
+      FROM "Job" j
+      JOIN "Queue" q
+        ON q.id = j."queueId"
       WHERE j.status = 'QUEUED'
         AND j."scheduledAt" <= now()
         AND q."isPaused" = false
-      ORDER BY j.priority DESC, j."scheduledAt" ASC
+        AND (
+          SELECT COUNT(*)
+          FROM "Job" running_job
+          WHERE running_job."queueId" = j."queueId"
+            AND running_job.status IN ('CLAIMED', 'RUNNING')
+        ) < q."concurrencyLimit"
+        AND NOT EXISTS (
+          SELECT 1
+          FROM "JobDependency" dependency
+          JOIN "Job" dependency_job
+            ON dependency_job.id = dependency."dependsOnJobId"
+          WHERE dependency."jobId" = j.id
+            AND dependency_job.status <> 'COMPLETED'
+        )
+      ORDER BY
+        j.priority DESC,
+        j."scheduledAt" ASC,
+        j."createdAt" ASC
       FOR UPDATE OF j SKIP LOCKED
-      LIMIT $2
+      LIMIT $1
     )
-    RETURNING *;
+    UPDATE "Job" j
+    SET
+      status = 'CLAIMED',
+      "workerId" = $2,
+      "claimedAt" = now()
+    FROM eligible_jobs e
+    WHERE j.id = e.id
+    RETURNING j.*;
     `,
-    WORKER_ID,
-    limit
+    limit,
+    WORKER_ID
   );
+
   return jobs;
 }
 
-function calculateBackoffMs(attempt: number, baseDelayMs: number, strategy: string): number {
-  if (strategy === "FIXED") return baseDelayMs;
-  if (strategy === "LINEAR") return baseDelayMs * attempt;
-  // EXPONENTIAL default
-  return baseDelayMs * Math.pow(2, attempt - 1);
+function calculateBackoffMs(
+  strategy: string,
+  baseDelayMs: number,
+  maxDelayMs: number | null,
+  attemptNo: number
+) {
+  let delayMs: number;
+
+  switch (strategy) {
+    case "FIXED":
+      delayMs = baseDelayMs;
+      break;
+
+    case "LINEAR":
+      delayMs = baseDelayMs * attemptNo;
+      break;
+
+    case "EXPONENTIAL":
+    default:
+      delayMs =
+        baseDelayMs * Math.pow(2, attemptNo - 1);
+      break;
+  }
+
+  if (maxDelayMs !== null) {
+    delayMs = Math.min(delayMs, maxDelayMs);
+  }
+
+  return delayMs;
 }
 
 async function executeJob(job: any) {
-  await prisma.job.update({
-    where: { id: job.id },
-    data: { status: "RUNNING", startedAt: new Date() },
+  const attemptNo = job.attemptCount + 1;
+  const startedAt = new Date();
+
+  const runningJob = await prisma.job.updateMany({
+    where: {
+      id: job.id,
+      status: "CLAIMED",
+      workerId: WORKER_ID,
+    },
+    data: {
+      status: "RUNNING",
+      startedAt,
+    },
   });
+
+  if (runningJob.count === 0) {
+    console.log(
+      `Job ${job.id} was no longer available for execution`
+    );
+    return;
+  }
 
   const execution = await prisma.jobExecution.create({
     data: {
       jobId: job.id,
-      attemptNo: job.attemptCount + 1,
+      attemptNo,
       status: "RUNNING",
+      startedAt,
       workerId: WORKER_ID,
     },
   });
 
-  await prisma.jobLog.create({
-    data: { jobId: job.id, executionId: execution.id, level: "INFO", message: `Attempt ${job.attemptCount + 1} started` },
-  });
+  console.log(
+    `Executing job ${job.id}, attempt ${attemptNo}`
+  );
 
   try {
-    // Simulate real job work. Replace this block with actual job-type handling later.
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    if (Math.random() < 0.3) {
-      throw new Error("Simulated random failure");
-    }
-
-    await prisma.jobExecution.update({
-      where: { id: execution.id },
-      data: { status: "SUCCEEDED", finishedAt: new Date(), durationMs: 1000 },
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 100);
     });
 
-    await prisma.job.update({
-      where: { id: job.id },
-      data: { status: "COMPLETED", completedAt: new Date(), attemptCount: { increment: 1 }, workerId: null },
-    });
+    const finishedAt = new Date();
 
-    await prisma.jobLog.create({
-      data: { jobId: job.id, executionId: execution.id, level: "INFO", message: "Job completed successfully" },
-    });
+    const durationMs =
+      finishedAt.getTime() - startedAt.getTime();
 
-    console.log(`✅ Job ${job.id} completed`);
-  } catch (err: any) {
-    await prisma.jobExecution.update({
-      where: { id: execution.id },
-      data: { status: "FAILED", finishedAt: new Date(), error: err.message },
-    });
+    const output = {
+      success: true,
+      jobId: job.id,
+      workerId: WORKER_ID,
+      completedAt: finishedAt.toISOString(),
+    };
 
-    await prisma.jobLog.create({
-      data: { jobId: job.id, executionId: execution.id, level: "ERROR", message: err.message },
-    });
+    await prisma.$transaction([
+      prisma.jobExecution.update({
+        where: { id: execution.id },
+        data: {
+          status: "SUCCEEDED",
+          finishedAt,
+          durationMs,
+          output,
+        },
+      }),
 
-    const newAttemptCount = job.attemptCount + 1;
+      prisma.job.update({
+        where: { id: job.id },
+        data: {
+          status: "COMPLETED",
+          completedAt: finishedAt,
+          attemptCount: attemptNo,
+          workerId: null,
+        },
+      }),
 
-    if (newAttemptCount >= job.maxAttempts) {
-      // Move to Dead Letter Queue
-      await prisma.deadLetterJob.create({
+      prisma.jobLog.create({
         data: {
           jobId: job.id,
-          originalPayload: job.payload,
-          finalError: err.message,
-          attemptCount: newAttemptCount,
+          executionId: execution.id,
+          level: "INFO",
+          message: `Job completed successfully on attempt ${attemptNo}`,
         },
-      });
-      await prisma.job.update({
-        where: { id: job.id },
-        data: { status: "DEAD_LETTERED", attemptCount: newAttemptCount, workerId: null },
-      });
-      console.log(`💀 Job ${job.id} moved to Dead Letter Queue`);
-    } else {
-      // Retry with backoff
-      const delayMs = calculateBackoffMs(newAttemptCount, 1000, "EXPONENTIAL");
-      await prisma.job.update({
+      }),
+    ]);
+
+    console.log(
+      `Job ${job.id} completed successfully`
+    );
+  } catch (error) {
+    const finishedAt = new Date();
+
+    const durationMs =
+      finishedAt.getTime() - startedAt.getTime();
+
+    const errorMessage =
+      error instanceof Error
+        ? error.message
+        : "Unknown job execution error";
+
+    await prisma.jobExecution.update({
+      where: { id: execution.id },
+      data: {
+        status: "FAILED",
+        finishedAt,
+        durationMs,
+        error: errorMessage,
+      },
+    });
+
+    await prisma.jobLog.create({
+      data: {
+        jobId: job.id,
+        executionId: execution.id,
+        level: "ERROR",
+        message: `Job execution failed: ${errorMessage}`,
+      },
+    });
+
+    const queue = await prisma.queue.findUnique({
+      where: { id: job.queueId },
+      include: { retryPolicy: true },
+    });
+
+    const retryPolicy = queue?.retryPolicy;
+
+    const maxRetries =
+      retryPolicy?.maxRetries ?? job.maxAttempts;
+
+    const newAttemptCount = attemptNo;
+
+    if (newAttemptCount >= maxRetries) {
+      await prisma.$transaction([
+        prisma.job.update({
+          where: { id: job.id },
+          data: {
+            status: "DEAD_LETTERED",
+            attemptCount: newAttemptCount,
+            workerId: null,
+          },
+        }),
+
+        prisma.deadLetterJob.create({
+          data: {
+            jobId: job.id,
+            originalPayload: job.payload,
+            finalError: errorMessage,
+            attemptCount: newAttemptCount,
+          },
+        }),
+
+        prisma.jobLog.create({
+          data: {
+            jobId: job.id,
+            executionId: execution.id,
+            level: "ERROR",
+            message: `Job moved to dead letter after ${newAttemptCount} attempts`,
+          },
+        }),
+      ]);
+
+      console.log(
+        `Job ${job.id} moved to dead letter`
+      );
+
+      return;
+    }
+
+    const strategy =
+      retryPolicy?.strategy ?? "EXPONENTIAL";
+
+    const baseDelayMs =
+      retryPolicy?.baseDelayMs ?? 1000;
+
+    const maxDelayMs =
+      retryPolicy?.maxDelayMs ?? null;
+
+    const delayMs = calculateBackoffMs(
+      strategy,
+      baseDelayMs,
+      maxDelayMs,
+      attemptNo
+    );
+
+    const nextAttemptAt =
+      new Date(Date.now() + delayMs);
+
+    await prisma.$transaction([
+      prisma.job.update({
         where: { id: job.id },
         data: {
           status: "QUEUED",
           attemptCount: newAttemptCount,
-          scheduledAt: new Date(Date.now() + delayMs),
+          scheduledAt: nextAttemptAt,
           workerId: null,
         },
-      });
-      console.log(`🔁 Job ${job.id} will retry in ${delayMs}ms (attempt ${newAttemptCount}/${job.maxAttempts})`);
-    }
+      }),
+
+      prisma.jobLog.create({
+        data: {
+          jobId: job.id,
+          executionId: execution.id,
+          level: "WARN",
+          message: `Job scheduled for retry in ${delayMs}ms using ${strategy} backoff`,
+        },
+      }),
+    ]);
+
+    console.log(
+      `Job ${job.id} failed. Retry scheduled in ${delayMs}ms`
+    );
+  }
+}
+
+async function updateHeartbeat(
+  status: "IDLE" | "BUSY"
+) {
+  try {
+    await prisma.worker.update({
+      where: { id: WORKER_ID },
+      data: {
+        status,
+        lastHeartbeatAt: new Date(),
+      },
+    });
+  } catch (error) {
+    console.error(
+      "Failed to update worker heartbeat:",
+      error
+    );
   }
 }
 
 async function pollLoop() {
   while (!isShuttingDown) {
     try {
-      await tickScheduledJobs();
-      const jobs = await claimJobs(3);
+      await recoverStaleJobs();
+
+      const jobs = await claimJobs(CLAIM_LIMIT);
+
       if (jobs.length > 0) {
-        console.log(`Claimed ${jobs.length} job(s)`);
-        await Promise.all(jobs.map((job) => executeJob(job)));
+        console.log(
+          `Claimed ${jobs.length} job(s)`
+        );
+
+        await updateHeartbeat("BUSY");
+
+        await Promise.all(
+          jobs.map((job) =>
+            executeJob(job)
+          )
+        );
+      } else {
+        await updateHeartbeat("IDLE");
       }
-      await prisma.worker.update({
-        where: { id: WORKER_ID },
-        data: { lastHeartbeatAt: new Date(), status: jobs.length > 0 ? "BUSY" : "IDLE" },
-      });
-    } catch (err) {
-      console.error("Poll loop error:", err);
+    } catch (error) {
+      console.error(
+        "Poll loop error:",
+        error
+      );
     }
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+
+    await new Promise<void>((resolve) => {
+      setTimeout(
+        resolve,
+        POLL_INTERVAL_MS
+      );
+    });
   }
 }
 
 async function gracefulShutdown() {
-  console.log("Shutting down worker gracefully...");
+  if (isShuttingDown) {
+    return;
+  }
+
+  console.log(
+    "Shutting down worker gracefully..."
+  );
+
   isShuttingDown = true;
-  await prisma.worker.update({ where: { id: WORKER_ID }, data: { status: "OFFLINE" } });
-  process.exit(0);
+
+  try {
+    await prisma.worker.update({
+      where: { id: WORKER_ID },
+      data: {
+        status: "OFFLINE",
+      },
+    });
+  } catch (error) {
+    console.error(
+      "Failed to mark worker offline:",
+      error
+    );
+  } finally {
+    await prisma.$disconnect();
+    process.exit(0);
+  }
 }
 
-process.on("SIGINT", gracefulShutdown);
-process.on("SIGTERM", gracefulShutdown);
+process.on(
+  "SIGINT",
+  gracefulShutdown
+);
+
+process.on(
+  "SIGTERM",
+  gracefulShutdown
+);
 
 async function main() {
-  await registerWorker();
-  console.log("Worker started, polling for jobs...");
-  await pollLoop();
-}
+  try {
+    await registerWorker();
 
-async function tickScheduledJobs() {
-  const dueJobs = await prisma.scheduledJob.findMany({
-    where: {
-      isActive: true,
-      OR: [{ nextRunAt: null }, { nextRunAt: { lte: new Date() } }],
-    },
-  });
+    console.log(
+      `Worker ${WORKER_ID} started.`
+    );
 
-  for (const sj of dueJobs) {
-    try {
-      await prisma.job.create({
-        data: {
-          queueId: sj.queueId,
-          type: "RECURRING",
-          payload: sj.payloadTemplate as any,
-          status: "QUEUED",
-          scheduledAt: new Date(),
-          scheduledJobId: sj.id,
-        },
-      });
+    console.log(
+      "Polling for jobs..."
+    );
 
-      const interval = CronExpressionParser.parse(sj.cronExpression);
-      const nextRun = interval.next().toDate();
+    await pollLoop();
+  } catch (error) {
+    console.error(
+      "Worker startup error:",
+      error
+    );
 
-      await prisma.scheduledJob.update({
-        where: { id: sj.id },
-        data: { lastRunAt: new Date(), nextRunAt: nextRun },
-      });
+    await prisma.$disconnect();
 
-      console.log(`⏰ Spawned job from scheduled job "${sj.name}", next run: ${nextRun}`);
-    } catch (err) {
-      console.error(`Failed to tick scheduled job ${sj.id}:`, err);
-    }
+    process.exit(1);
   }
 }
 
